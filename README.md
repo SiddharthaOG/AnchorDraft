@@ -1,285 +1,135 @@
-<div align="center">
+# AnchorDraft
 
-# ⚓ AnchorDraft
+A pre-publication brand-governance and content-compliance platform with versioned Brand Kits, deterministic linting, confidentiality-aware redaction, AI-assisted review, and human approval workflows. It gives content teams a traceable review path from draft to approval.
 
-**Pre-publication brand-governance and content-compliance platform.**
+[Live Demo](https://anchordraft.vercel.app/) · [API Health](https://anchordraft.onrender.com/v1/health) · [Repository](https://github.com/SiddharthaOG/AnchorDraft) · [Architecture](docs/ARCHITECTURE.md) · [API Contract](docs/API_CONTRACT.md) · [Review Engine](docs/REVIEW_ENGINE.md) · [Data Model](docs/DATA_MODEL.md) · [Disclosure](docs/DISCLOSURE.md)
 
-Review content against organisation-specific brand rules, manage findings across revisions, and move submissions through human-led review and approval.
+## Architecture & Engineering Decisions
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.162-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite)](https://vite.dev/)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com/)
-[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=flat-square&logo=python)](https://python.org/)
+### 1. Server-side identity and tenant boundary
 
-[Live application](https://anchordraft.vercel.app/) · [API health](https://anchordraft.onrender.com/v1/health) · [Architecture](docs/ARCHITECTURE.md)
+The React frontend uses the public Supabase anon/publishable key. The FastAPI engine verifies Supabase access tokens using JWKS, issuer, and audience, then derives organisation membership and roles server-side. Database access is scoped through PostgreSQL Row Level Security and guarded `SECURITY DEFINER` functions; client-supplied roles and organisation IDs are not treated as authority.
 
-</div>
+### 2. Preview-and-confirm confidentiality flow
 
----
+Review submissions use `POST /v1/reviews/preview` followed by `POST /v1/reviews/confirm`. The creator sees the redacted outbound payload before external processing and confirms it with a single-use preview token. The short-lived placeholder reverse map is encrypted with `PREVIEW_ENCRYPTION_KEY`; preview records expire after ten minutes.
 
-## What it does
+### 3. Deterministic linting before AI-assisted review
 
-AnchorDraft helps organisations apply their own brand, editorial, and content requirements before publication. It combines:
+Brand Kit rules run through deterministic linting before the configured provider is asked to interpret nuanced text or visual guidance. Findings pass shared validation before persistence, keeping rule references, approved facts, and quoted draft text connected to the review result.
 
-- **Brand Kits:** versioned, organisation-specific rules, approved facts, and visual guideline settings.
-- **Deterministic linting:** repeatable checks against configured rules.
-- **AI-assisted review:** candidate findings supported by rule/fact references and quoted draft text.
-- **Revision-aware workflows:** findings and decisions are evaluated against the relevant content revision.
-- **Human review and approvals:** Creator, Reviewer, Manager, and Owner workflows.
-- **Confidentiality-aware processing:** sensitive-data redaction, outbound payload preview, and explicit confirmation before external AI processing.
-- **Guideline-gap analytics:** recurring review outcomes can inform proposed guideline improvements, subject to human approval.
-- **Auditability:** important administrative operations are recorded.
+### 4. Revision-aware review and approval
 
-AI output is advisory. Authorised people retain responsibility for review and approval decisions. Visual compliance currently uses structured guideline configuration and deterministic checks; it is not pixel-perfect visual recognition or automated logo identity detection.
+Reviews are associated with a content revision and the applicable Brand Kit version. Human decisions apply to that review context; a newer revision is re-evaluated before it can proceed through Creator, Reviewer, Manager, and Owner approval steps. Guideline-gap suggestions follow a separate preview/confirm and accept/reject workflow, with kit and policy fingerprints checked before a new version is activated.
 
-## Application and repository
+### 5. Provider adapters with environment guardrails
 
-| Resource | Location |
-|---|---|
-| Production frontend | https://anchordraft.vercel.app/ |
-| Production API health | https://anchordraft.onrender.com/v1/health |
-| Public source repository | https://github.com/SiddharthaOG/AnchorDraft |
+The engine supports Groq and Gemini adapters, with configurable fallback behaviour. The fake adapter is reserved for local and test environments; staging and production reject it. Provider credentials remain in the backend environment.
 
-The public URL loads the application shell. Protected workspaces require an authorised account. Demo credentials should be distributed separately to intended evaluators; do not commit passwords or production secrets to this repository.
+## Tech Stack
 
-## Architecture
+| Layer | Technology | Version | Responsibility |
+|---|---|---|---|
+| Frontend | React, React DOM, React Router | 19.3.1, 19.3.1, ^7.18.5 | Web workspace and routing |
+| Language / Build | TypeScript, Vite, Tailwind CSS | 7.0.2, 8.3.5, 4.3.4 | Type checking, bundling, styling |
+| Auth / DB client | Supabase JS | ^2.119.0 | Public-key auth and browser session handling |
+| Backend | FastAPI, Uvicorn | 0.162.0, 0.54.0 | API, validation, review orchestration |
+| Validation / Security | Pydantic, pydantic-settings, PyJWT, cryptography | 2.14.2, 2.16.2, 2.15.1, >=42 <47 | Contracts, JWT verification, encrypted redaction map |
+| Data / Documents | asyncpg, supabase, pypdf, python-docx, Pillow, imagehash | 0.29.0, 2.34.1, 3.17.0, 1.1.0, 12.3.0, 4.3.1 | PostgreSQL access, document extraction, image checks |
+| AI Providers | groq, google-genai, httpx | 0.13.0, 0.8.0, 0.28.1 | Provider adapters and HTTP transport |
+| Testing | pytest, pytest-asyncio, vitest, Testing Library | 9.2.0, 1.4.0, ^5.1.0, ^16.3.3 | Backend and frontend tests |
+| Hosting | Vercel, Render, Supabase | Node 22.x, Python 3.12.10 | Web, API engine, Auth and PostgreSQL |
 
-| Layer | Technology | Responsibility |
-|---|---|---|
-| Web | React, TypeScript, Vite, Tailwind CSS | Application UI and authenticated user workflows |
-| API | Python, FastAPI | Authentication, role/tenant checks, validation, review orchestration |
-| Identity and data | Supabase Auth, PostgreSQL | User identity, organisation membership, application data and RLS |
-| Review providers | Provider adapter for Groq/Gemini; fake provider for local tests | AI-assisted text and vision analysis |
-| Hosting | Vercel, Render, Supabase | Frontend, API service, database and authentication |
-
-The browser never receives the Supabase service-role key or an AI-provider key. The backend verifies Supabase access tokens and derives organisation membership and roles server-side.
-
-## Repository layout
-
-```text
-AnchorDraft/
-├── docs/                  # Architecture, data model, API and review-engine docs
-├── engine/                # Python / FastAPI review service
-│   ├── app/
-│   ├── tests/
-│   ├── .env.example
-│   └── pyproject.toml
-├── web/                   # React / TypeScript / Vite frontend
-│   ├── src/
-│   ├── .env.example
-│   └── package.json
-├── supabase/
-│   ├── migrations/        # Ordered SQL migrations
-│   ├── seed/              # Explicit local/demo seed scripts
-│   └── config.toml
-└── README.md
-```
-
-## Quick start
+## Local Development
 
 ### Prerequisites
 
-- Git
-- Node.js **22.x** (the frontend declares Node 22.x)
-- Python **3.11 or 3.12**; the deployed Render service is configured for Python 3.12.10
-- [uv](https://docs.astral.sh/uv/) (recommended for Python dependency management)
+- Python >=3.11 and <3.13 (3.12.10 on Render)
+- [uv](https://docs.astral.sh/uv/)
+- Node.js 22.x and npm
 - [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started)
-- Docker Desktop or another Docker-compatible runtime for the local Supabase stack
+- Docker-compatible runtime for the local Supabase stack
 
-### 1. Clone the repository
+### 1. Start the local database and Auth stack
 
-```bash
-git clone https://github.com/SiddharthaOG/AnchorDraft.git
-cd AnchorDraft
-```
+From the repository root:
 
-### 2. Start the local Supabase stack
-
-Docker must be running.
-
-```bash
+~~~bash
 supabase start
 supabase status
-```
-
-Keep the local API URL, database connection string, anon key, and service-role key from the status output. The local Supabase defaults used by this repository are documented in `supabase/config.toml`.
-
-Apply the repository migrations to the local database:
-
-```bash
 supabase db reset
-```
+~~~
 
-This resets **the local database only**, then replays the checked-in migrations. It does not create the demo Auth users automatically; see [Local database and demo seed setup](supabase/migrations/README.md).
+Create the local demo Auth users and run the seed scripts as described in [the Supabase migration guide](supabase/migrations/README.md).
 
-### 3. Configure and run the backend
+### 2. Configure and start the backend
 
-```bash
+~~~bash
 cd engine
-```
-
-Copy the environment template to `.env` and fill in the local Supabase values:
-
-```bash
 cp .env.example .env
-```
-
-At minimum, configure:
-- `ENVIRONMENT=development`
-- `DATABASE_URL`
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `SUPABASE_JWKS_URL`
-- `SUPABASE_ISSUER`
-- `SUPABASE_AUDIENCE=authenticated`
-
-For local Supabase, the usual URL forms are:
-- API: `http://127.0.0.1:54321`
-- JWKS: `http://127.0.0.1:54321/auth/v1/.well-known/jwks.json`
-- Issuer: `http://127.0.0.1:54321/auth/v1`
-- Database: `postgresql://postgres:postgres@127.0.0.1:55432/postgres`
-
-Use the actual values reported by your local Supabase CLI if they differ. The local fake LLM provider is permitted only for local/test environments.
-
-Install and run:
-
-```bash
+# Configure local Supabase values, PREVIEW_ENCRYPTION_KEY, and provider settings.
 uv sync --frozen --extra test
 uv run uvicorn app.main:app --reload
-```
+~~~
 
-The API is available at `http://127.0.0.1:8000`; health check: `http://127.0.0.1:8000/v1/health`.
+The API is available at http://127.0.0.1:8000. Its health endpoint is http://127.0.0.1:8000/v1/health.
 
-**Alternative using pip:**
-
-```bash
-python -m venv .venv
-# Activate the virtual environment, then:
-pip install -e ".[test]"
-uvicorn app.main:app --reload
-```
-
-### 4. Configure and run the frontend
+### 3. Configure and start the frontend
 
 In a second terminal:
 
-```bash
+~~~bash
 cd web
 cp .env.example .env
-```
-
-Set the local values for:
-- `VITE_ENGINE_URL=http://127.0.0.1:8000`
-- `VITE_SUPABASE_URL=http://127.0.0.1:54321`
-- `VITE_SUPABASE_ANON_KEY` to the local anon key shown by `supabase status`
-
-Install the exact frontend dependency versions from the committed npm lockfile and start Vite:
-
-```bash
+# Configure VITE_ENGINE_URL, VITE_SUPABASE_URL, and VITE_SUPABASE_ANON_KEY.
 npm ci
 npm run dev
-```
+~~~
 
-Open `http://localhost:5173`.
+Open http://localhost:5173.
 
-> **Windows PowerShell:** `Copy-Item .env.example .env` can be used instead of `cp`. The remaining commands are the same when the required tools are on PATH.
+## Testing
 
-## Local database and demo seed setup
+Backend, from `engine/`:
 
-The migration chain creates the schema and baseline organisation. Demo Auth users and sample application data are separate from schema migrations because their rows must reference real Auth user UUIDs.
-
-Follow the exact sequence in [supabase/migrations/README.md](supabase/migrations/README.md):
-1. Start local Supabase and run `supabase db reset`.
-2. Create the local demo Auth users in Supabase Studio.
-3. Run `supabase/seed/seed_users.sql` with their actual UUIDs.
-4. Run `supabase/seed/seed_content.sql` with the Creator UUID.
-
-The seed scripts are for local development/testing. They are not the production demo-account provisioning mechanism.
-
-## Tests and builds
-
-Backend (from `engine/`):
-
-```bash
+~~~bash
 uv run pytest -v
-```
+~~~
 
-Frontend (from `web/`):
+Frontend, from `web/`:
 
-```bash
+~~~bash
 npm test
 npm run build
-```
+~~~
 
-Database/schema tests and their prerequisites are documented in [supabase/migrations/README.md](supabase/migrations/README.md).
+## Benchmarks & Engineering Impact
 
-## Deployment
+The repository does not yet include a fixed, labelled evaluation corpus. These are the measurements to establish before claiming quality or productivity improvements.
 
-### Vercel — frontend
+| Metric | Baseline | Current | Measurement |
+|---|---|---|---|
+| Deterministic Brand Kit rule precision / recall | Not benchmarked | Not benchmarked | Label a fixed corpus of policy violations and compliant examples |
+| AI-assisted review precision / recall and citation validity | Not benchmarked | Not benchmarked | Score findings and references against human-labelled drafts per provider |
+| PII and secret-redaction precision / recall | Not benchmarked | Not benchmarked | Test seeded sensitive strings through preview and encrypted reverse-map flow |
+| Review processing latency (p50 / p95) | Not benchmarked | Not benchmarked | Measure preview, confirmation, and completion over repeated runs |
+| Human reviewer resolution time | Not benchmarked | Not benchmarked | Time comparable review tasks before and after workflow changes |
 
-- Repository: `SiddharthaOG/AnchorDraft`
-- Root directory: `web/`
-- Node.js: 22.x (also declared in `web/package.json`)
-- Install command: `npm ci`
-- Build command: `npm run build`
-- Output directory: `dist`
+## Project Structure
 
-Set the variables from `web/.env.example`:
-- `VITE_ENGINE_URL`: deployed Render API base URL, without a trailing slash
-- `VITE_SUPABASE_URL`: hosted Supabase project URL
-- `VITE_SUPABASE_ANON_KEY`: hosted Supabase publishable/anon key
-
-Only the public browser key belongs in the frontend. Never put a service-role key or provider API key in a `VITE_*` variable.
-
-### Render — backend
-
-- Repository: `SiddharthaOG/AnchorDraft`
-- Root directory: `engine/`
-- Python version: set `PYTHON_VERSION=3.12.10`
-- Build command: `pip install -e .`
-- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-
-Configure the backend variables listed in [engine/README.md](engine/README.md) and `engine/.env.example`. In staging/production:
-- Set `ENVIRONMENT=staging` or `production`.
-- Set `LLM_PROVIDER` to a real configured provider (`groq` or `gemini`); `fake` is rejected outside local/test environments.
-- Configure the matching primary provider key.
-- If fallback is enabled, configure the fallback provider and its key as well.
-- Set exact allowed frontend origins in `ALLOWED_ORIGINS`.
-- Set the database, Supabase service-role and JWT verification values.
-- Generate and securely store `PREVIEW_ENCRYPTION_KEY` for confidentiality preview processing.
-
-Do not use `supabase db reset --remote` against production. Review and apply database changes through the migration workflow.
-
-## Documentation
-
-| Document | Description |
+| Path | Purpose |
 |---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Current system architecture, trust boundaries and workflows |
-| [Data Model](docs/DATA_MODEL.md) | Database entities, relationships and workflow functions |
-| [API Contract](docs/API_CONTRACT.md) | API and data-access contract |
-| [Review Engine](docs/REVIEW_ENGINE.md) | Review pipeline, validation and provider behaviour |
-| [Engine setup](engine/README.md) | Backend configuration, local run and deployment |
-| [Supabase migrations](supabase/migrations/README.md) | Local schema setup, migrations and seed data |
-| [AI development log](docs/ai-log/log.md) | Development activity and disclosure |
-| [Architecture decisions](docs/ai-log/decisions.md) | Recorded project decisions |
-| [Disclosure](docs/DISCLOSURE.md) | Project disclosure information |
+| `engine/app/` | FastAPI engine, linting, redaction, review orchestration and provider adapters |
+| `engine/tests/` | Backend test suite |
+| `web/src/` | React frontend workspaces |
+| `supabase/migrations/` | Ordered database migrations |
+| `supabase/seed/` | Explicit local/demo seed scripts |
+| `docs/` | Architecture, API, data model, review engine and disclosure |
 
-## Security notes
+## Security
 
-- Never commit `.env` files, Supabase service-role keys, JWT signing secrets, provider keys, or generated encryption keys.
-- The frontend uses only the Supabase public anon/publishable key.
-- Backend endpoints verify Supabase JWTs and enforce role and organisation checks.
-- Do not use real confidential content with free-tier external AI accounts unless the applicable provider terms and organisation policy have been reviewed.
-- Demo credentials are intentionally not stored in this repository.
+Keep the Supabase service-role key, database URL, JWT verification settings, encryption key, and AI-provider credentials in the engine environment. The browser should contain only the public Supabase key and frontend API configuration.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
-<div align="center">
-
-*Anchor your brand before you publish.* ⚓
-
-</div>
